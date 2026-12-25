@@ -1,0 +1,100 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WC Lanches e Porções</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1c100b;--card:#2b1a12;--y:#ffc21a;--r:#d9301f;--t:#fff4dc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px Barlow,sans-serif}
+h1,h2,h3,.logo{font-family:Anton,Impact,sans-serif;font-weight:400;margin:.4em 0}
+header{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 4vw;border-bottom:8px solid transparent;border-image:repeating-linear-gradient(90deg,var(--y) 0 16px,var(--r) 16px 32px) 8}
+.logo{display:flex;gap:10px;align-items:center;font-size:1.15rem}.logo b{background:var(--y);color:var(--bg);border-radius:50%;width:48px;height:48px;display:grid;place-items:center;font-size:1.4rem;border:3px solid var(--r)}
+button,select,input,textarea{font:inherit;border-radius:8px;border:1px solid #6b4a38;padding:10px;background:#150b07;color:var(--t)}
+button{background:var(--y);color:#1c100b;border:0;font-weight:700;cursor:pointer}button.s{background:#4a3022;color:var(--t)}
+main{max-width:1100px;margin:auto;padding:16px}.hero{background:var(--r);border-radius:20px;padding:6vw}.hero h1{font-size:clamp(2.4rem,8vw,5.5rem);line-height:1.05}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}.card{background:var(--card);border-radius:14px;overflow:hidden;padding:14px;overflow-wrap:anywhere}
+.foto{margin:-14px -14px 0;height:200px;background:#43281a center/cover;display:grid;place-items:center;font:3rem Anton;color:var(--y)}
+.preco{font:1.6rem Anton;color:var(--y);margin-right:12px}
+form{display:grid;gap:8px;margin:12px 0}label{display:grid;gap:4px}
+dialog{background:var(--card);color:var(--t);border:2px solid var(--y);border-radius:14px;width:min(94vw,480px)}
+</style></head><body>
+<header><div class="logo"><b>WC</b><span id="nome">WC LANCHES E PORÇÕES</span></div><nav id="nav"></nav></header>
+<main id="app">Carregando o cardápio…</main><dialog id="dlg"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY),$=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),R=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let cfg,cats,prods,user,me,cart={};
+const ok=({data,error})=>{if(error){alert(error.message);throw error}return data};
+const form=e=>Object.fromEntries(new FormData(e.target));
+function modal(h){$('#dlg').innerHTML=h+'<button class="s" onclick="dlg.close()">Fechar</button>';if(!$('#dlg').open)$('#dlg').showModal()}
+async function load(){
+ user=(await db.auth.getSession()).data.session?.user;
+ me=user?ok(await db.from('profiles').select().eq('id',user.id).single()):null;
+ cfg=ok(await db.from('settings').select().single());
+ cats=ok(await db.from('categories').select().order('ordem'));
+ prods=ok(await db.from('products').select().order('nome'));
+ $('#nome').textContent=cfg.nome;home()
+}
+function nav(){$('#nav').innerHTML=`<button class="s" onclick="home()">Cardápio</button> <button class="s" onclick="conta()">${user?'Minha conta':'Entrar'}</button> ${me?.is_admin?'<button class="s" onclick="admin()">Painel</button> ':''}<button onclick="carrinho()">Carrinho (${Object.values(cart).reduce((a,b)=>a+b,0)})</button>`}
+function home(){nav();$('#app').innerHTML=`<section class="hero"><h1>Bateu a fome? Pede na WC.</h1><p>${cfg.aberto?'Estamos abertos.':'Fechado no momento.'} ${esc(cfg.horario)}</p><p>Ganhe ${cfg.pontos_pedido} pontos por pedido concluído. Com ${cfg.meta} pontos, leve um cupom de ${R(cfg.premio)}.</p></section>`+
+ cats.filter(c=>c.nome!=EX).map(c=>`<h2>${esc(c.nome)}</h2><div class="grid">${prods.filter(p=>p.ativo&&p.category_id==c.id).map(p=>`<article class="card"><div class="foto" ${p.foto?`style="background-image:url('${esc(encodeURI(p.foto))}')"`:''}>${p.foto?'':'WC'}</div><h3>${esc(p.nome)}</h3><p>${esc(p.descricao)}</p><span class="preco">${R(p.preco)}</span><button onclick="escolher(${p.id})">Adicionar</button></article>`).join('')}</div>`).join('')}
+const EX='Adicionais extras';
+const extras=()=>prods.filter(p=>p.ativo&&cats.find(c=>c.id==p.category_id)?.nome==EX);
+function escolher(id){const p=prods.find(p=>p.id==id),cat=cats.find(c=>c.id==p.category_id).nome;
+ if(!/hamb|hot dog|lanche/i.test(cat)||!extras().length)return add(String(id),1);
+ modal(`<h2>${esc(p.nome)}</h2><form onsubmit="comExtras(event,${id})"><p>Quer adicionais?</p>${extras().map(x=>`<label><span><input type="checkbox" name="ex" value="${x.id}"> ${esc(x.nome)} (+${R(x.preco)})</span></label>`).join('')}<button>Adicionar ao carrinho</button></form>`)}
+function comExtras(e,id){e.preventDefault();const ex=new FormData(e.target).getAll('ex');dlg.close();add(ex.length?id+':'+ex.join('.'):String(id),1)}
+function ler(k){const [id,e]=k.split(':'),p=prods.find(p=>p.id==id),ex=(e?e.split('.'):[]).map(i=>prods.find(p=>p.id==i));
+ return {k,id:+id,extras:ex.map(x=>x.id),nome:p.nome+(ex.length?' + '+ex.map(x=>x.nome).join(', '):''),preco:ex.reduce((a,x)=>a+Number(x.preco),Number(p.preco))}}
+function add(id,n){cart[id]=Math.min(50,(cart[id]||0)+n);if(cart[id]<1)delete cart[id];nav();if($('#dlg').open)carrinho()}
+async function carrinho(){
+ const it=Object.entries(cart).map(([k,q])=>({...ler(k),q}));
+ if(!it.length)return modal('<h2>Carrinho vazio</h2><p>Escolha um item no cardápio.</p>');
+ const sub=it.reduce((a,x)=>a+x.preco*x.q,0),cup=user?ok(await db.from('coupons').select().eq('user_id',user.id).is('usado_em',null)):[];
+ modal(`<h2>Seu pedido</h2>${it.map(x=>`<p>${esc(x.nome)}: ${x.q} × ${R(x.preco)} <button class="s" onclick="add('${x.k}',-1)">−</button> <button class="s" onclick="add('${x.k}',1)">+</button></p>`).join('')}<p>Subtotal ${R(sub)}<br>Entrega ${R(cfg.taxa)}</p>
+ <form onsubmit="pedir(event)"><label>Endereço completo<textarea name="end" required></textarea></label><label>Pagamento<select name="pag"><option>Pix</option><option>Cartão na entrega</option><option>Dinheiro</option></select></label><label>Observações e troco<input name="obs"></label>
+ <label>Cupom<select name="cupom"><option value="">Sem cupom</option>${cup.map(c=>`<option value="${esc(c.codigo)}">${esc(c.codigo)} (${R(c.valor)})</option>`).join('')}</select></label><button>${user?'Confirmar pedido':'Entrar para pedir'}</button></form>`)}
+async function pedir(e){e.preventDefault();if(!user){dlg.close();return conta()}
+ const f=form(e),b=e.submitter;b.disabled=true;
+ const {data:o,error}=await db.rpc('fazer_pedido',{p_itens:Object.entries(cart).map(([k,qtd])=>({id:ler(k).id,extras:ler(k).extras,qtd})),p_endereco:f.end,p_pagamento:f.pag,p_obs:f.obs,p_cupom:f.cupom});
+ if(error){b.disabled=false;return alert(error.message)}
+ cart={};nav();pagar(o)}
+function pix(chave,valor){
+ const f=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+ const nome=cfg.nome.normalize('NFD').replace(/[^A-Za-z0-9 ]/g,'').toUpperCase().slice(0,25);
+ const p=f('00','01')+f('26',f('00','br.gov.bcb.pix')+f('01',chave.trim()))+f('52','0000')+f('53','986')+f('54',Number(valor).toFixed(2))+f('58','BR')+f('59',nome)+f('60','TIMOTEO')+f('62',f('05','***'))+'6304';
+ let c=0xFFFF;for(const ch of p){c^=ch.charCodeAt(0)<<8;for(let i=0;i<8;i++)c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF}
+ return p+c.toString(16).toUpperCase().padStart(4,'0')}
+function pagar(o){
+ const botao=`<p><a href="${zap(o)}" target="_blank"><button>Enviar pedido no WhatsApp</button></a></p>`;
+ if(o.pagamento!='Pix'||!cfg.pix_chave||!(o.total>0))return modal(`<h2>Pedido #${o.id} registrado</h2><p>Total ${R(o.total)}. Falta enviar pelo WhatsApp.</p>${botao}`);
+ modal(`<h2>Pague com Pix: ${R(o.total)}</h2><p>Copie o código e cole no app do seu banco, em Pix Copia e Cola.</p><textarea id="cod" readonly rows="5" style="width:100%">${esc(pix(cfg.pix_chave,o.total))}</textarea><p><button onclick="copiar(this)">Copiar código Pix</button></p><p><button class="s" id="paguei">Já fiz o pagamento</button></p>`);
+ $('#paguei').onclick=()=>modal(`<h2>Agora envie o pedido</h2><p>Mande também o comprovante na conversa.</p>${botao}`)}
+function copiar(b){$('#cod').select();navigator.clipboard?navigator.clipboard.writeText($('#cod').value):document.execCommand('copy');b.textContent='Código copiado'}
+const reabrir=id=>pagar(window.meus.find(o=>o.id==id));
+function zap(o){const t=[`*${cfg.nome}* - Pedido #${o.id}`,`Cliente: ${me.nome} (${me.telefone})`,'',...o.itens.map(i=>`${i.qtd}x ${i.nome} - ${R(i.qtd*i.preco)}`),'',`Subtotal: ${R(o.subtotal)}`,`Desconto: ${R(o.desconto)}`,`Entrega: ${R(o.taxa)}`,`*Total: ${R(o.total)}*`,`Pagamento: ${o.pagamento}${o.pagamento=='Pix'?' (conferir no banco antes de preparar)':''}`,`Endereço: ${o.endereco}`,`Obs: ${o.obs||'-'}`].join('\n');return `https://wa.me/${cfg.whatsapp.replace(/\D/g,'')}?text=${encodeURIComponent(t)}`}
+const linha=o=>`<b>#${o.id}</b> ${new Date(o.criado).toLocaleString('pt-BR')}<br>${o.itens.map(i=>`${i.qtd}x ${esc(i.nome)}`).join(', ')}<br>${R(o.total)} - ${o.status}`;
+async function conta(){nav();
+ if(!user){$('#app').innerHTML=`<h2>Entrar</h2><form onsubmit="auth(event,0)"><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" placeholder="Senha" required><button>Entrar</button></form><h2>Criar conta</h2><form onsubmit="auth(event,1)"><input name="nome" placeholder="Nome" required><input name="telefone" placeholder="Telefone com DDD" required><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" minlength="6" placeholder="Senha (mínimo 6)" required><button>Criar conta</button></form>`;return}
+ await load_me();const os=ok(await db.from('orders').select().eq('user_id',user.id).order('id',{ascending:false})),cs=ok(await db.from('coupons').select().eq('user_id',user.id));
+ $('#app').innerHTML=`<h1>${me.pontos} de ${cfg.meta} pontos</h1><progress value="${me.pontos}" max="${cfg.meta}" style="width:100%"></progress><h2>Cupons</h2>${cs.map(c=>`<p>${esc(c.codigo)} - ${R(c.valor)} - ${c.usado_em?'usado':'disponível'}</p>`).join('')||'<p>Junte pontos para ganhar o primeiro.</p>'}<h2>Pedidos</h2>${(window.meus=os).map(o=>`<p class="card">${linha(o)}${o.status=='novo'?`<br><button onclick="reabrir(${o.id})">Pagar ou enviar</button>`:''}</p>`).join('')}<button class="s" onclick="db.auth.signOut().then(()=>{cart={};load()})">Sair</button>`;nav()}
+async function load_me(){me=ok(await db.from('profiles').select().eq('id',user.id).single())}
+async function auth(e,novo){e.preventDefault();const f=form(e),c={email:f.email,password:f.senha};
+ const d=ok(novo?await db.auth.signUp({...c,options:{data:{nome:f.nome,telefone:f.telefone}}}):await db.auth.signInWithPassword(c));
+ if(!d.session)return alert('Confirme seu e-mail e depois entre.');await load()}
+async function admin(aba='pedidos'){nav();
+ let h=['pedidos','produtos','clientes','loja'].map(a=>`<button class="${a==aba?'':'s'}" onclick="admin('${a}')">${a}</button>`).join(' ');
+ if(aba=='pedidos'){const os=ok(await db.from('orders').select('*,profiles(nome,telefone)').order('id',{ascending:false}).limit(100));
+  h+=os.map(o=>`<div class="card">${linha(o)}<br>${esc(o.profiles.nome)} ${esc(o.profiles.telefone)}<br>${esc(o.endereco)}<br>${esc(o.pagamento)} ${esc(o.obs)}<br>${['concluido','cancelado'].includes(o.status)?'':['preparando','entrega','concluido','cancelado'].map(s=>`<button class="s" onclick="status(${o.id},'${s}')">${s}</button>`).join(' ')}</div><br>`).join('')}
+ if(aba=='clientes'){const cs=ok(await db.from('profiles').select().order('nome'));h+=cs.map(c=>`<p>${esc(c.nome)} - ${esc(c.telefone)} - ${c.pontos} pontos</p>`).join('')}
+ if(aba=='produtos')h+=`<p><button onclick="editar()">Novo produto</button> <button class="s" onclick="categoria()">Nova categoria</button></p>`+prods.map(p=>`<p>${esc(p.nome)} - ${R(p.preco)} ${p.ativo?'':'(oculto)'} <button class="s" onclick="editar(${p.id})">Editar</button></p>`).join('');
+ if(aba=='loja')h+=`<form onsubmit="salvarLoja(event)">${Object.entries({nome:'Nome',whatsapp:'WhatsApp',taxa:'Taxa de entrega',horario:'Horário',pix_chave:'Chave Pix',endereco:'Endereço da loja',pontos_pedido:'Pontos por pedido',meta:'Pontos para o cupom',premio:'Valor do cupom'}).map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(cfg[k])}"></label>`).join('')}<label><span><input type="checkbox" name="aberto" ${cfg.aberto?'checked':''}> Loja aberta</span></label><button>Salvar</button></form>`;
+ $('#app').innerHTML=h}
+async function status(id,s){if(!confirm(`Mudar pedido #${id} para ${s}?`))return;ok(await db.rpc('mudar_status',{p_id:id,p_status:s}));admin()}
+async function salvarLoja(e){e.preventDefault();const f=form(e);f.aberto=!!f.aberto;ok(await db.from('settings').update(f).eq('id',1));cfg={...cfg,...f};$('#nome').textContent=cfg.nome;alert('Salvo')}
+async function categoria(){const nome=prompt('Nome da categoria');if(!nome)return;ok(await db.from('categories').insert({nome,ordem:cats.length+1}));await load();admin('produtos')}
+function editar(id){const p=prods.find(p=>p.id==id)||{ativo:true};
+ modal(`<form onsubmit="salvar(event,${id||0})"><input name="nome" placeholder="Nome" value="${esc(p.nome)}" required><textarea name="descricao" placeholder="Descrição">${esc(p.descricao)}</textarea><input name="preco" type="number" step="0.01" min="0.01" placeholder="Preço" value="${p.preco||''}" required><select name="category_id">${cats.map(c=>`<option value="${c.id}" ${c.id==p.category_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select><label>Foto<input type="file" name="arq" accept="image/*"></label><input type="hidden" name="foto" value="${esc(p.foto)}"><label><span><input type="checkbox" name="ativo" ${p.ativo?'checked':''}> Visível no cardápio</span></label><button>Salvar produto</button></form>`)}
+async function salvar(e,id){e.preventDefault();const f=form(e),a=f.arq;delete f.arq;f.ativo=!!f.ativo;
+ if(a.size){const n=Date.now()+'.'+a.name.split('.').pop();ok(await db.storage.from('fotos').upload(n,a));f.foto=db.storage.from('fotos').getPublicUrl(n).data.publicUrl}
+ ok(id?await db.from('products').update(f).eq('id',id):await db.from('products').insert(f));dlg.close();await load();admin('produtos')}
+load().catch(e=>$('#app').textContent='Não foi possível conectar. Confira o config.js e o schema.sql. '+e.message);
+</script></body></html>

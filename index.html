@@ -73,9 +73,11 @@ async function carrinho(){
  const it=Object.entries(cart).map(([k,q])=>({...ler(k),q}));
  if(!it.length)return modal('<h2>Carrinho vazio</h2><p>Escolha um item no cardápio.</p>');
  const sub=it.reduce((a,x)=>a+x.preco*x.q,0),cup=user?ok(await db.from('coupons').select().eq('user_id',user.id).is('usado_em',null)):[];
+ const antes=$('#dlg [name=end]')?Object.fromEntries(new FormData($('#dlg [name=end]').form)):{};
  modal(`<h2>Seu pedido</h2>${it.map(x=>`<p>${esc(x.nome)}: ${x.q} × ${R(x.preco)} <button class="s" onclick="add('${x.k}',-1)">−</button> <button class="s" onclick="add('${x.k}',1)">+</button></p>`).join('')}<p>Subtotal ${R(sub)}<br>Entrega ${R(cfg.taxa)}</p>
  <form onsubmit="pedir(event)"><label>Endereço completo<textarea name="end" required></textarea></label><label>Pagamento<select name="pag"><option>Pix</option><option>Cartão na entrega</option><option>Dinheiro</option></select></label><label>Observações e troco<input name="obs"></label>
- <label>Cupom<select name="cupom"><option value="">Sem cupom</option>${cup.map(c=>`<option value="${esc(c.codigo)}">${esc(c.codigo)} (${R(c.valor)})</option>`).join('')}</select></label><button>${user?'Confirmar pedido':'Entrar para pedir'}</button></form>`)}
+ <label>Cupom<select name="cupom"><option value="">Sem cupom</option>${cup.map(c=>`<option value="${esc(c.codigo)}">${esc(c.codigo)} (${R(c.valor)})</option>`).join('')}</select></label><button>${user?'Confirmar pedido':'Entrar para pedir'}</button></form>`);
+ for(const [k,v] of Object.entries(antes)){const c=$('#dlg [name='+k+']');if(c&&(k!='cupom'||[...c.options].some(o=>o.value==v)))c.value=v}}
 async function pedir(e){e.preventDefault();if(!user){dlg.close();return conta()}
  const f=form(e),b=e.submitter;b.disabled=true;
  const {data:o,error}=await db.rpc('fazer_pedido',{p_itens:Object.entries(cart).map(([k,qtd])=>({id:ler(k).id,extras:ler(k).extras,qtd})),p_endereco:f.end,p_pagamento:f.pag,p_obs:f.obs,p_cupom:f.cupom});
@@ -113,7 +115,7 @@ async function admin(aba='pedidos'){nav();
  if(aba=='loja')h+=`<form onsubmit="salvarLoja(event)">${Object.entries({nome:'Nome',whatsapp:'WhatsApp',taxa:'Taxa de entrega',horario:'Horário',pix_chave:'Chave Pix',endereco:'Endereço da loja',pontos_pedido:'Pontos por pedido',meta:'Pontos para o cupom',premio:'Valor do cupom'}).map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(cfg[k])}"></label>`).join('')}<label><span><input type="checkbox" name="aberto" ${cfg.aberto?'checked':''}> Loja aberta</span></label><button>Salvar</button></form>`;
  $('#app').innerHTML=h}
 async function status(id,s){if(!confirm(`Mudar pedido #${id} para ${s}?`))return;ok(await db.rpc('mudar_status',{p_id:id,p_status:s}));admin()}
-async function salvarLoja(e){e.preventDefault();const f=form(e);f.aberto=!!f.aberto;ok(await db.from('settings').update(f).eq('id',1));cfg={...cfg,...f};$('#nome').textContent=cfg.nome;alert('Salvo')}
+async function salvarLoja(e){e.preventDefault();const f=form(e);f.aberto=!!f.aberto;f.taxa=f.taxa.replace(',','.');f.premio=f.premio.replace(',','.');ok(await db.from('settings').update(f).eq('id',1));cfg={...cfg,...f};$('#nome').textContent=cfg.nome;alert('Salvo')}
 async function categoria(){const nome=prompt('Nome da categoria');if(!nome)return;ok(await db.from('categories').insert({nome,ordem:cats.length+1}));await load();admin('produtos')}
 function editar(id){const p=prods.find(p=>p.id==id)||{ativo:true};
  modal(`<form onsubmit="salvar(event,${id||0})"><input name="nome" placeholder="Nome" value="${esc(p.nome)}" required><textarea name="descricao" placeholder="Descrição">${esc(p.descricao)}</textarea><input name="preco" type="number" step="0.01" min="0.01" placeholder="Preço" value="${p.preco||''}" required><select name="category_id">${cats.map(c=>`<option value="${c.id}" ${c.id==p.category_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select><label>Foto<input type="file" name="arq" accept="image/*"></label><input type="hidden" name="foto" value="${esc(p.foto)}"><label><span><input type="checkbox" name="ativo" ${p.ativo?'checked':''}> Visível no cardápio</span></label><button>Salvar produto</button></form>`)}

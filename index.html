@@ -37,6 +37,7 @@ dialog{background:#1c1411;color:#fff6ea;border-color:#ffc20e}footer a{color:#ffc
 <main id="app">Carregando o cardápio…</main><dialog id="dlg"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
 <script>
+const hashInicial=location.hash;
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY),$=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),R=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 let cfg,cats,prods,user,me,cart={};
@@ -49,8 +50,13 @@ async function load(){
  cfg=ok(await db.from('settings').select().single());
  cats=ok(await db.from('categories').select().order('ordem'));
  prods=ok(await db.from('products').select().order('nome'));
- $('#nome').textContent=cfg.nome;home()
+ $('#nome').textContent=cfg.nome;recuperar();home();vigiar()
 }
+const CHAVE='wc_carrinho';
+function guardar(){try{localStorage.setItem(CHAVE,JSON.stringify(cart))}catch{}}
+function recuperar(){let c=cart;try{c=JSON.parse(localStorage.getItem(CHAVE))||c}catch{}
+ const existe=i=>prods.some(p=>p.id==i&&p.ativo);
+ cart=Object.fromEntries(Object.entries(c).filter(([k,q])=>{const [id,e]=k.split(':');return [id,...(e?e.split('.'):[])].every(existe)&&Number.isInteger(q)&&q>0&&q<=50}));guardar()}
 function nav(){$('#nav').innerHTML=`<button class="s" onclick="home()">Cardápio</button> <button class="s" onclick="conta()">${user?'Minha conta':'Entrar'}</button> ${me?.is_admin?'<button class="s" onclick="admin()">Painel</button> ':''}<button onclick="carrinho()">Carrinho (${Object.values(cart).reduce((a,b)=>a+b,0)})</button>`}
 const icone=n=>/dog/i.test(n)?'🌭':/bebida/i.test(n)?'🥤':/batata/i.test(n)?'🍟':/por[çc]/i.test(n)?'🍽️':'🍔';
 const fundo=p=>p?.foto?`style="background-image:url('${esc(encodeURI(p.foto))}')"`:'';
@@ -68,7 +74,7 @@ function escolher(id){const p=prods.find(p=>p.id==id),cat=cats.find(c=>c.id==p.c
 function comExtras(e,id){e.preventDefault();const ex=new FormData(e.target).getAll('ex');dlg.close();add(ex.length?id+':'+ex.join('.'):String(id),1)}
 function ler(k){const [id,e]=k.split(':'),p=prods.find(p=>p.id==id),ex=(e?e.split('.'):[]).map(i=>prods.find(p=>p.id==i));
  return {k,id:+id,extras:ex.map(x=>x.id),nome:p.nome+(ex.length?' + '+ex.map(x=>x.nome).join(', '):''),preco:ex.reduce((a,x)=>a+Number(x.preco),Number(p.preco))}}
-function add(id,n){cart[id]=Math.min(50,(cart[id]||0)+n);if(cart[id]<1)delete cart[id];nav();if($('#dlg').open)carrinho()}
+function add(id,n){cart[id]=Math.min(50,(cart[id]||0)+n);if(cart[id]<1)delete cart[id];guardar();nav();if($('#dlg').open)carrinho()}
 async function carrinho(){
  const it=Object.entries(cart).map(([k,q])=>({...ler(k),q}));
  if(!it.length)return modal('<h2>Carrinho vazio</h2><p>Escolha um item no cardápio.</p>');
@@ -82,7 +88,7 @@ async function pedir(e){e.preventDefault();if(!user){dlg.close();return conta()}
  const f=form(e),b=e.submitter;b.disabled=true;
  const {data:o,error}=await db.rpc('fazer_pedido',{p_itens:Object.entries(cart).map(([k,qtd])=>({id:ler(k).id,extras:ler(k).extras,qtd})),p_endereco:f.end,p_pagamento:f.pag,p_obs:f.obs,p_cupom:f.cupom});
  if(error){b.disabled=false;return alert(error.message)}
- cart={};nav();pagar(o)}
+ cart={};guardar();nav();pagar(o)}
 function pix(chave,valor){
  const f=(id,v)=>id+String(v.length).padStart(2,'0')+v;
  const nome=cfg.nome.normalize('NFD').replace(/[^A-Za-z0-9 ]/g,'').toUpperCase().slice(0,25);
@@ -97,19 +103,57 @@ function pagar(o){
 function copiar(b){$('#cod').select();navigator.clipboard?navigator.clipboard.writeText($('#cod').value):document.execCommand('copy');b.textContent='Código copiado'}
 const reabrir=id=>pagar(window.meus.find(o=>o.id==id));
 function zap(o){const t=[`*${cfg.nome}* - Pedido #${o.id}`,`Cliente: ${me.nome} (${me.telefone})`,'',...o.itens.map(i=>`${i.qtd}x ${i.nome} - ${R(i.qtd*i.preco)}`),'',`Subtotal: ${R(o.subtotal)}`,`Desconto: ${R(o.desconto)}`,`Entrega: ${R(o.taxa)}`,`*Total: ${R(o.total)}*`,`Pagamento: ${o.pagamento}${o.pagamento=='Pix'?' (conferir no banco antes de preparar)':''}`,`Endereço: ${o.endereco}`,`Obs: ${o.obs||'-'}`].join('\n');return `https://wa.me/${cfg.whatsapp.replace(/\D/g,'')}?text=${encodeURIComponent(t)}`}
+const FASE={novo:'foi recebido e aguarda o preparo',preparando:'está sendo preparado',entrega:'saiu para entrega',concluido:'foi concluído. Obrigado pela preferência!',cancelado:'foi cancelado'};
+const linkZap=(tel,texto)=>{let n=String(tel??'').replace(/\D/g,'').replace(/^0+/,'');if(n.length==10||n.length==11)n='55'+n;return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`};
+const botaoZap=(url,rotulo)=>`<a href="${url}" target="_blank" rel="noopener"><button type="button" class="s">${rotulo}</button></a>`;
+const perguntar=o=>botaoZap(linkZap(cfg.whatsapp,`Olá! Sou ${me.nome}. Qual é o andamento do pedido #${o.id}?`),'Acompanhar pelo WhatsApp');
+const avisarCliente=o=>botaoZap(linkZap(o.profiles.telefone,`Olá, ${o.profiles.nome}! Seu pedido #${o.id} na ${cfg.nome} ${FASE[o.status]||o.status}`),'Avisar cliente no WhatsApp');
 const linha=o=>`<b>#${o.id}</b> ${new Date(o.criado).toLocaleString('pt-BR')}<br>${o.itens.map(i=>`${i.qtd}x ${esc(i.nome)}`).join(', ')}<br>${R(o.total)} - ${o.status}`;
 async function conta(){nav();
- if(!user){$('#app').innerHTML=`<h2>Entrar</h2><form onsubmit="auth(event,0)"><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" placeholder="Senha" required><button>Entrar</button></form><h2>Criar conta</h2><form onsubmit="auth(event,1)"><input name="nome" placeholder="Nome" required><input name="telefone" placeholder="Telefone com DDD" required><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" minlength="6" placeholder="Senha (mínimo 6)" required><button>Criar conta</button></form>`;return}
+ if(!user){$('#app').innerHTML=`<h2>Entrar</h2><form onsubmit="auth(event,0)"><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" placeholder="Senha" required><button>Entrar</button><button type="button" class="s" onclick="esqueci(this.form.email.value)">Esqueci minha senha</button></form><h2>Criar conta</h2><form onsubmit="auth(event,1)"><input name="nome" placeholder="Nome" required><input name="telefone" placeholder="Telefone com DDD" required><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" minlength="6" placeholder="Senha (mínimo 6)" required><button>Criar conta</button></form>`;return}
  await load_me();const os=ok(await db.from('orders').select().eq('user_id',user.id).order('id',{ascending:false})),cs=ok(await db.from('coupons').select().eq('user_id',user.id));
- $('#app').innerHTML=`<h1>${me.pontos} de ${cfg.meta} pontos</h1><progress value="${me.pontos}" max="${cfg.meta}" style="width:100%"></progress><h2>Cupons</h2>${cs.map(c=>`<p>${esc(c.codigo)} - ${R(c.valor)} - ${c.usado_em?'usado':'disponível'}</p>`).join('')||'<p>Junte pontos para ganhar o primeiro.</p>'}<h2>Pedidos</h2>${(window.meus=os).map(o=>`<p class="card">${linha(o)}${o.status=='novo'?`<br><button onclick="reabrir(${o.id})">Pagar ou enviar</button>`:''}</p>`).join('')}<button class="s" onclick="db.auth.signOut().then(()=>{cart={};load()})">Sair</button>`;nav()}
+ $('#app').innerHTML=`<h1>${me.pontos} de ${cfg.meta} pontos</h1><progress value="${me.pontos}" max="${cfg.meta}" style="width:100%"></progress><h2>Cupons</h2>${cs.map(c=>`<p>${esc(c.codigo)} - ${R(c.valor)} - ${c.usado_em?'usado':'disponível'}</p>`).join('')||'<p>Junte pontos para ganhar o primeiro.</p>'}<h2>Pedidos</h2>${(window.meus=os).map(o=>`<p class="card">${linha(o)}${o.status=='novo'?`<br><button onclick="reabrir(${o.id})">Pagar ou enviar</button>`:''}${['concluido','cancelado'].includes(o.status)?'':'<br>'+perguntar(o)}</p>`).join('')}<button class="s" onclick="db.auth.signOut().then(()=>{cart={};guardar();load()})">Sair</button>`;nav()}
 async function load_me(){me=ok(await db.from('profiles').select().eq('id',user.id).single())}
 async function auth(e,novo){e.preventDefault();const f=form(e),c={email:f.email,password:f.senha};
  const d=ok(novo?await db.auth.signUp({...c,options:{data:{nome:f.nome,telefone:f.telefone}}}):await db.auth.signInWithPassword(c));
  if(!d.session)return alert('Confirme seu e-mail e depois entre.');await load()}
+function esqueci(email){
+ modal(`<h2>Recuperar senha</h2><p>Enviaremos um link para o seu e-mail.</p><form onsubmit="enviarLink(event)"><input name="email" type="email" placeholder="E-mail" value="${esc(email)}" required><button>Enviar link</button></form>`)}
+async function enviarLink(e){e.preventDefault();const f=form(e),b=e.submitter;b.disabled=true;
+ const {error}=await db.auth.resetPasswordForEmail(f.email,{redirectTo:location.origin+location.pathname});
+ if(error){b.disabled=false;return alert('Não foi possível enviar o e-mail. Espere alguns minutos e tente de novo. ('+error.message+')')}
+ modal('<h2>Confira seu e-mail</h2><p>Se houver uma conta com esse endereço, o link chega em instantes. Olhe também o spam.</p>')}
+function novaSenha(){modal(`<h2>Criar nova senha</h2><form onsubmit="salvarSenha(event)"><input name="senha" type="password" minlength="6" placeholder="Nova senha (mínimo 6)" autocomplete="new-password" required><button>Salvar senha</button></form>`)}
+async function salvarSenha(e){e.preventDefault();const f=form(e),b=e.submitter;b.disabled=true;
+ const {error}=await db.auth.updateUser({password:f.senha});
+ if(error){b.disabled=false;return alert(error.message)}
+ modal('<h2>Senha alterada</h2><p>Você já está na sua conta.</p>')}
+db.auth.onAuthStateChange(evento=>{if(evento=='PASSWORD_RECOVERY')setTimeout(novaSenha,0)});
+if(/error_code=/.test(hashInicial))setTimeout(()=>modal('<h2>Link inválido ou vencido</h2><p>Peça um novo em Entrar, Esqueci minha senha.</p>'),0);
+
+// Aviso de pedido novo (só para o administrador)
+let ultimo=null,pendente=0,audio;
+document.addEventListener('pointerdown',()=>{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;audio=audio||new A();if(audio.state!='running')audio.resume()});
+function apitar(){if(!audio||audio.state!='running')return;
+ [0,.25,.5].forEach(t=>{const o=audio.createOscillator(),g=audio.createGain(),ini=audio.currentTime+t;o.frequency.value=880;g.gain.value=.4;o.connect(g).connect(audio.destination);o.start(ini);o.stop(ini+.18)})}
+function avisar(){let b=$('#aviso');
+ if(!pendente||!me?.is_admin){b?.remove();return}
+ if(!b){b=document.createElement('button');b.id='aviso';b.style.cssText='position:fixed;left:16px;right:16px;bottom:16px;z-index:5;padding:18px;box-shadow:0 0 30px #000';b.onclick=()=>{pendente=0;avisar();admin()};document.body.append(b)}
+ b.textContent=`🔔 Pedido novo #${pendente}. Toque para ver.`;apitar()}
+async function vigiar(){
+ if(!me?.is_admin){ultimo=null;pendente=0;return avisar()}
+ const {data,error}=await db.from('orders').select('id').order('id',{ascending:false}).limit(1);
+ if(error)return;
+ const id=data[0]?.id||0;
+ if(ultimo!==null&&id>ultimo){pendente=id;if($('#lista-pedidos')&&!$('#dlg').open)await admin()}
+ ultimo=id;avisar()}
+setInterval(vigiar,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)vigiar()});
+
 async function admin(aba='pedidos'){nav();
  let h=['pedidos','produtos','clientes','loja'].map(a=>`<button class="${a==aba?'':'s'}" onclick="admin('${a}')">${a}</button>`).join(' ');
- if(aba=='pedidos'){const os=ok(await db.from('orders').select('*,profiles(nome,telefone)').order('id',{ascending:false}).limit(100));
-  h+=os.map(o=>`<div class="card">${linha(o)}<br>${esc(o.profiles.nome)} ${esc(o.profiles.telefone)}<br>${esc(o.endereco)}<br>${esc(o.pagamento)} ${esc(o.obs)}<br>${['concluido','cancelado'].includes(o.status)?'':['preparando','entrega','concluido','cancelado'].map(s=>`<button class="s" onclick="status(${o.id},'${s}')">${s}</button>`).join(' ')}</div><br>`).join('')}
+ if(aba=='pedidos'){h+='<p id="lista-pedidos">A lista atualiza sozinha. Deixe esta tela aberta. <button class="s" onclick="apitar()">Testar som</button></p>';const os=ok(await db.from('orders').select('*,profiles(nome,telefone)').order('id',{ascending:false}).limit(100));
+  h+=os.map(o=>`<div class="card">${linha(o)}<br>${esc(o.profiles.nome)} ${esc(o.profiles.telefone)}<br>${esc(o.endereco)}<br>${esc(o.pagamento)} ${esc(o.obs)}<br>${['concluido','cancelado'].includes(o.status)?'':['preparando','entrega','concluido','cancelado'].map(s=>`<button class="s" onclick="status(${o.id},'${s}')">${s}</button>`).join(' ')}<br>${avisarCliente(o)}</div><br>`).join('')}
  if(aba=='clientes'){const cs=ok(await db.from('profiles').select().order('nome'));h+=cs.map(c=>`<p>${esc(c.nome)} - ${esc(c.telefone)} - ${c.pontos} pontos</p>`).join('')}
  if(aba=='produtos')h+=`<p><button onclick="editar()">Novo produto</button> <button class="s" onclick="categoria()">Nova categoria</button></p>`+prods.map(p=>`<p>${esc(p.nome)} - ${R(p.preco)} ${p.ativo?'':'(oculto)'} <button class="s" onclick="editar(${p.id})">Editar</button></p>`).join('');
  if(aba=='loja')h+=`<form onsubmit="salvarLoja(event)">${Object.entries({nome:'Nome',whatsapp:'WhatsApp',taxa:'Taxa de entrega',horario:'Horário',pix_chave:'Chave Pix',endereco:'Endereço da loja',pontos_pedido:'Pontos por pedido',meta:'Pontos para o cupom',premio:'Valor do cupom'}).map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(cfg[k])}"></label>`).join('')}<label><span><input type="checkbox" name="aberto" ${cfg.aberto?'checked':''}> Loja aberta</span></label><button>Salvar</button></form>`;

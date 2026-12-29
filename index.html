@@ -65,9 +65,9 @@ function nav(){$('#nav').innerHTML=`<button class="s" onclick="home()">Cardápio
 const icone=n=>/dog/i.test(n)?'🌭':/bebida/i.test(n)?'🥤':/batata/i.test(n)?'🍟':/por[çc]/i.test(n)?'🍽️':'🍔';
 const fundo=p=>p?.foto?`style="background-image:url('${esc(encodeURI(p.foto))}')"`:'';
 function home(){nav();const cs=cats.filter(c=>c.nome!=EX),top=prods.find(p=>p.ativo&&p.foto);
-$('#app').innerHTML=`<section class="hero"><div><h1>Bateu a fome?<br>Pede na <span>WC</span></h1><p>Lanches, porções e bebidas com entrega. ${esc(cfg.horario)}</p><button onclick="document.querySelector('.cats').scrollIntoView()">Fazer pedido</button></div><img class="destaque" alt="${esc(cfg.nome)}" src="${$('#logo').src}"></section>
+$('#app').innerHTML=`<section class="hero"><div><h1>Bateu a fome?<br>Pede na <span>WC</span></h1><p>Lanches, porções e bebidas com entrega. ${esc(cfg.horario)}${cfg.tempo_entrega?'<br>🛵 Entrega em '+esc(cfg.tempo_entrega):''}</p><button onclick="document.querySelector('.cats').scrollIntoView()">Fazer pedido</button></div><img class="destaque" alt="${esc(cfg.nome)}" src="${$('#logo').src}"></section>
 <div class="faixa"><p><b>${cfg.aberto?'🟢 Aberto agora':'🔴 Fechado no momento'}</b><br>Peça pelo site</p><p><b>🎁 ${cfg.pontos_pedido} pontos</b><br>por pedido concluído</p><p><b>🏷️ Gire a roleta de prêmios</b><br>ao juntar ${cfg.meta} pontos</p></div>
-<h2>Categorias</h2><div class="cats">${cs.map(c=>`<a href="#c${c.id}"><i>${icone(c.nome)}</i>${esc(c.nome)}</a>`).join('')}</div>`+
+${cfg.aberto?'':'<p class="card"><b>🔴 Estamos fechados agora.</b> Você pode ver o cardápio, mas os pedidos só são aceitos com a loja aberta.</p>'}<h2>Categorias</h2><div class="cats">${cs.map(c=>`<a href="#c${c.id}"><i>${icone(c.nome)}</i>${esc(c.nome)}</a>`).join('')}</div>`+
 cs.map(c=>`<h2 id="c${c.id}">${esc(c.nome)}</h2><div class="grid">${prods.filter(p=>p.ativo&&p.category_id==c.id).map(p=>`<article class="card"><div class="foto" ${fundo(p)}>${p.foto?'':icone(c.nome)}</div><h3>${esc(p.nome)}</h3><p>${esc(p.descricao)}</p><span class="preco">${R(p.preco)}</span><button onclick="escolher(${p.id})">Adicionar</button></article>`).join('')}</div>`).join('')+
 `<footer><b>${esc(cfg.nome)}</b><br>${esc(cfg.endereco)}<br><a href="https://wa.me/${esc(cfg.whatsapp.replace(/\D/g,''))}" target="_blank">Falar no WhatsApp</a></footer>`}
 const EX='Adicionais extras';
@@ -84,14 +84,21 @@ async function carrinho(){
  if(!it.length)return modal('<h2>Carrinho vazio</h2><p>Escolha um item no cardápio.</p>');
  const sub=it.reduce((a,x)=>a+x.preco*x.q,0),cup=user?ok(await db.from('coupons').select().eq('user_id',user.id).is('usado_em',null)):[];
  const antes=$('#dlg [name=end]')?Object.fromEntries(new FormData($('#dlg [name=end]').form)):{};
- modal(`<h2>Seu pedido</h2>${it.map(x=>`<p>${esc(x.nome)}: ${x.q} × ${R(x.preco)} <button class="s" onclick="add('${x.k}',-1)">−</button> <button class="s" onclick="add('${x.k}',1)">+</button></p>`).join('')}<p>Subtotal ${R(sub)}<br>Entrega ${R(cfg.taxa)}</p>
- <form onsubmit="pedir(event)"><label>Endereço completo<textarea name="end" required></textarea></label><label>Pagamento<select name="pag"><option>Pix</option><option>Cartão na entrega</option><option>Dinheiro</option></select></label><label>Observações e troco<input name="obs"></label>
- <label>Cupom<select name="cupom"><option value="">Sem cupom</option>${cup.filter(c=>c.girado!==false).map(c=>`<option value="${esc(c.codigo)}">${esc(c.codigo)} (${R(c.valor)})</option>`).join('')}</select></label><button>${user?'Confirmar pedido':'Entrar para pedir'}</button></form>`);
- for(const [k,v] of Object.entries(antes)){const c=$('#dlg [name='+k+']');if(c&&(k!='cupom'||[...c.options].some(o=>o.value==v)))c.value=v}}
+ modal(`<h2>Seu pedido</h2>${it.map(x=>`<p>${esc(x.nome)}: ${x.q} × ${R(x.preco)} <button class="s" onclick="add('${x.k}',-1)">−</button> <button class="s" onclick="add('${x.k}',1)">+</button></p>`).join('')}<p>Subtotal ${R(sub)}<br>Entrega ${R(cfg.taxa)}${cfg.tempo_entrega?'<br>🛵 Tempo estimado: '+esc(cfg.tempo_entrega):''}</p>
+ <form onsubmit="pedir(event)"><label>Endereço completo<textarea name="end" required></textarea></label><label>Pagamento<select name="pag" onchange="verTroco()"><option>Pix</option><option>Cartão na entrega</option><option>Dinheiro</option></select></label><label id="campo-troco" hidden>Troco para quanto? (deixe vazio se não precisar)<input name="troco" inputmode="decimal"></label><label>Observações<input name="obs"></label>
+ <label>Cupom<select name="cupom"><option value="">Sem cupom</option>${cup.filter(c=>c.girado!==false).map(c=>`<option value="${esc(c.codigo)}">${esc(c.codigo)} (${R(c.valor)})</option>`).join('')}</select></label><button ${cfg.aberto?'':'disabled'}>${!cfg.aberto?'Loja fechada no momento':user?'Confirmar pedido':'Entrar para pedir'}</button></form>`);
+ for(const [k,v] of Object.entries(antes)){const c=$('#dlg [name='+k+']');if(c&&(k!='cupom'||[...c.options].some(o=>o.value==v)))c.value=v}
+ const end=$('#dlg [name=end]');if(!end.value&&user)try{end.value=localStorage.getItem('wc_end_'+user.id)||''}catch{}
+ verTroco()}
+function verTroco(){const c=$('#campo-troco');c.hidden=$('#dlg [name=pag]').value!='Dinheiro';c.style.display=c.hidden?'none':''}
 async function pedir(e){e.preventDefault();if(!user){dlg.close();return conta()}
  const f=form(e),b=e.submitter;b.disabled=true;
+ const loja=await db.from('settings').select().single();
+ if(loja.data){cfg=loja.data;if(!cfg.aberto){b.textContent='Loja fechada no momento';return alert('A loja fechou. Seu carrinho continua salvo.')}}
+ if(f.pag=='Dinheiro'&&f.troco)f.obs=('Troco para R$ '+f.troco+'. '+(f.obs||'')).trim();
  const {data:o,error}=await db.rpc('fazer_pedido',{p_itens:Object.entries(cart).map(([k,qtd])=>({id:ler(k).id,extras:ler(k).extras,qtd})),p_endereco:f.end,p_pagamento:f.pag,p_obs:f.obs,p_cupom:f.cupom});
  if(error){b.disabled=false;return alert(error.message)}
+ try{localStorage.setItem('wc_end_'+user.id,f.end)}catch{}
  cart={};guardar();nav();pagar(o)}
 function pix(chave,valor){
  const f=(id,v)=>id+String(v.length).padStart(2,'0')+v;
@@ -113,6 +120,18 @@ function roleta(codigo){modal(`<h2>Roleta de prêmios</h2><div class="roda-area"
   const i=PREMIOS.indexOf(Number(data));
   roda.style.transform=`rotate(${5*360+360-(i*90+45)}deg)`;
   setTimeout(()=>{texto.textContent=`Você ganhou ${R(data)} de desconto! Use no carrinho.`;b.remove();conta()},4200)}}
+function achar(i){const ativos=prods.filter(p=>p.ativo),ex=extras();
+ if(i.id){const p=ativos.find(p=>p.id==i.id),e=(i.extras||[]).map(x=>ex.find(a=>a.id==(x.id??x)));return p&&e.every(Boolean)?[p,...e]:null}
+ const n=String(i.nome).toLowerCase(),p=ativos.filter(p=>n.startsWith(p.nome.toLowerCase())).sort((a,b)=>b.nome.length-a.nome.length)[0];
+ if(!p)return null;
+ let resto=n.slice(p.nome.length);const e=[];
+ for(const x of [...ex].sort((a,b)=>b.nome.length-a.nome.length))if(resto.includes(x.nome.toLowerCase())){resto=resto.replace(x.nome.toLowerCase(),'');e.push(x)}
+ return resto.replace(/[+,() ]/g,'')?null:[p,...e]}
+function repetir(id){const faltou=[];
+ for(const i of window.meus.find(o=>o.id==id).itens){const a=achar(i);if(!a){faltou.push(i.nome);continue}
+  const [p,...e]=a;add(e.length?p.id+':'+e.map(x=>x.id).join('.'):String(p.id),i.qtd)}
+ if(faltou.length)alert('Não estão mais disponíveis: '+faltou.join(', '));
+ carrinho()}
 const reabrir=id=>pagar(window.meus.find(o=>o.id==id));
 function zap(o){const t=[`*${cfg.nome}* - Pedido #${o.id}`,`Cliente: ${me.nome} (${me.telefone})`,'',...o.itens.map(i=>`${i.qtd}x ${i.nome} - ${R(i.qtd*i.preco)}`),'',`Subtotal: ${R(o.subtotal)}`,`Desconto: ${R(o.desconto)}`,`Entrega: ${R(o.taxa)}`,`*Total: ${R(o.total)}*`,`Pagamento: ${o.pagamento}${o.pagamento=='Pix'?' (conferir no banco antes de preparar)':''}`,`Endereço: ${o.endereco}`,`Obs: ${o.obs||'-'}`].join('\n');return `https://wa.me/${cfg.whatsapp.replace(/\D/g,'')}?text=${encodeURIComponent(t)}`}
 const FASE={novo:'foi recebido e aguarda o preparo',preparando:'está sendo preparado',entrega:'saiu para entrega',concluido:'foi concluído. Obrigado pela preferência!',cancelado:'foi cancelado'};
@@ -124,7 +143,7 @@ const linha=o=>`<b>#${o.id}</b> ${new Date(o.criado).toLocaleString('pt-BR')}<br
 async function conta(){nav();
  if(!user){$('#app').innerHTML=`<h2>Entrar</h2><form onsubmit="auth(event,0)"><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" placeholder="Senha" required><button>Entrar</button><button type="button" class="s" onclick="esqueci(this.form.email.value)">Esqueci minha senha</button></form><h2>Criar conta</h2><form onsubmit="auth(event,1)"><input name="nome" placeholder="Nome" required><input name="telefone" placeholder="Telefone com DDD" required><input name="email" type="email" placeholder="E-mail" required><input name="senha" type="password" minlength="6" placeholder="Senha (mínimo 6)" required><button>Criar conta</button></form>`;return}
  await load_me();const os=ok(await db.from('orders').select().eq('user_id',user.id).order('id',{ascending:false})),cs=ok(await db.from('coupons').select().eq('user_id',user.id));
- $('#app').innerHTML=`<h1>${me.pontos} de ${cfg.meta} pontos</h1><progress value="${me.pontos}" max="${cfg.meta}" style="width:100%"></progress><h2>Cupons</h2>${cs.map(c=>c.girado===false&&!c.usado_em?`<p><button onclick="roleta('${esc(c.codigo)}')">🎡 Girar a roleta</button></p>`:`<p>${esc(c.codigo)} - ${R(c.valor)} - ${c.usado_em?'usado':'disponível'}</p>`).join('')||'<p>Junte pontos para ganhar o primeiro.</p>'}<h2>Pedidos</h2>${(window.meus=os).map(o=>`<p class="card">${linha(o)}${o.status=='novo'?`<br><button onclick="reabrir(${o.id})">Pagar ou enviar</button>`:''}${['concluido','cancelado'].includes(o.status)?'':'<br>'+perguntar(o)}</p>`).join('')}<button class="s" onclick="db.auth.signOut().then(()=>{cart={};guardar();load()})">Sair</button>`;nav()}
+ $('#app').innerHTML=`<h1>${me.pontos} de ${cfg.meta} pontos</h1><progress value="${me.pontos}" max="${cfg.meta}" style="width:100%"></progress><h2>Cupons</h2>${cs.map(c=>c.girado===false&&!c.usado_em?`<p><button onclick="roleta('${esc(c.codigo)}')">🎡 Girar a roleta</button></p>`:`<p>${esc(c.codigo)} - ${R(c.valor)} - ${c.usado_em?'usado':'disponível'}</p>`).join('')||'<p>Junte pontos para ganhar o primeiro.</p>'}<h2>Pedidos</h2>${(window.meus=os).map(o=>`<p class="card">${linha(o)}${o.status=='novo'?`<br><button onclick="reabrir(${o.id})">Pagar ou enviar</button>`:''}${['concluido','cancelado'].includes(o.status)?'':'<br>'+perguntar(o)}<br><button class="s" onclick="repetir(${o.id})">🔁 Pedir de novo</button></p>`).join('')}<button class="s" onclick="db.auth.signOut().then(()=>{cart={};guardar();load()})">Sair</button>`;nav()}
 async function load_me(){me=ok(await db.from('profiles').select().eq('id',user.id).single())}
 async function auth(e,novo){e.preventDefault();const f=form(e),c={email:f.email,password:f.senha};
  const d=ok(novo?await db.auth.signUp({...c,options:{data:{nome:f.nome,telefone:f.telefone}}}):await db.auth.signInWithPassword(c));
@@ -170,7 +189,7 @@ async function admin(aba='pedidos'){nav();
   h+=os.map(o=>`<div class="card">${linha(o)}<br>${esc(o.profiles.nome)} ${esc(o.profiles.telefone)}<br>${esc(o.endereco)}<br>${esc(o.pagamento)} ${esc(o.obs)}<br>${['concluido','cancelado'].includes(o.status)?'':['preparando','entrega','concluido','cancelado'].map(s=>`<button class="s" onclick="status(${o.id},'${s}')">${s}</button>`).join(' ')}<br>${avisarCliente(o)}</div><br>`).join('')}
  if(aba=='clientes'){const cs=ok(await db.from('profiles').select().order('nome'));h+=cs.map(c=>`<p>${esc(c.nome)} - ${esc(c.telefone)} - ${c.pontos} pontos</p>`).join('')}
  if(aba=='produtos')h+=`<p><button onclick="editar()">Novo produto</button> <button class="s" onclick="categoria()">Nova categoria</button></p>`+prods.map(p=>`<p>${esc(p.nome)} - ${R(p.preco)} ${p.ativo?'':'(oculto)'} <button class="s" onclick="editar(${p.id})">Editar</button></p>`).join('');
- if(aba=='loja')h+=`<form onsubmit="salvarLoja(event)">${Object.entries({nome:'Nome',whatsapp:'WhatsApp',taxa:'Taxa de entrega',horario:'Horário',pix_chave:'Chave Pix',endereco:'Endereço da loja',pontos_pedido:'Pontos por pedido',meta:'Pontos para o cupom',premio:'Valor do cupom'}).map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(cfg[k])}"></label>`).join('')}<label><span><input type="checkbox" name="aberto" ${cfg.aberto?'checked':''}> Loja aberta</span></label><button>Salvar</button></form>`;
+ if(aba=='loja')h+=`<form onsubmit="salvarLoja(event)">${Object.entries({nome:'Nome',whatsapp:'WhatsApp',taxa:'Taxa de entrega',horario:'Horário',pix_chave:'Chave Pix',endereco:'Endereço da loja',pontos_pedido:'Pontos por pedido',meta:'Pontos para o cupom',premio:'Valor do cupom',...('tempo_entrega' in cfg?{tempo_entrega:'Tempo de entrega (ex.: 40 a 50 minutos)'}:{})}).map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(cfg[k])}"></label>`).join('')}<label><span><input type="checkbox" name="aberto" ${cfg.aberto?'checked':''}> Loja aberta</span></label><button>Salvar</button></form>`;
  $('#app').innerHTML=h}
 async function status(id,s){if(!confirm(`Mudar pedido #${id} para ${s}?`))return;ok(await db.rpc('mudar_status',{p_id:id,p_status:s}));admin()}
 async function salvarLoja(e){e.preventDefault();const f=form(e);f.aberto=!!f.aberto;f.taxa=f.taxa.replace(',','.');f.premio=f.premio.replace(',','.');ok(await db.from('settings').update(f).eq('id',1));cfg={...cfg,...f};$('#nome').textContent=cfg.nome;alert('Salvo')}

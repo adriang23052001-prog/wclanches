@@ -148,10 +148,12 @@ let ultimo=null,pendente=0,audio;
 document.addEventListener('pointerdown',()=>{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;audio=audio||new A();if(audio.state!='running')audio.resume()});
 function apitar(){if(!audio||audio.state!='running')return;
  [0,.25,.5].forEach(t=>{const o=audio.createOscillator(),g=audio.createGain(),ini=audio.currentTime+t;o.frequency.value=880;g.gain.value=.4;o.connect(g).connect(audio.destination);o.start(ini);o.stop(ini+.18)})}
+let som=true;try{som=localStorage.getItem('wc_alarme')!='off'}catch{}
+function alternarSom(b){som=!som;try{localStorage.setItem('wc_alarme',som?'on':'off')}catch{}b.textContent=som?'🔔 Alarme ligado':'🔕 Alarme desligado'}
 function avisar(){let b=$('#aviso');
  if(!pendente||!me?.is_admin){b?.remove();return}
  if(!b){b=document.createElement('button');b.id='aviso';b.style.cssText='position:fixed;left:16px;right:16px;bottom:16px;z-index:5;padding:18px;box-shadow:0 0 30px #000';b.onclick=()=>{pendente=0;avisar();admin()};document.body.append(b)}
- b.textContent=`🔔 Pedido novo #${pendente}. Toque para ver.`;apitar()}
+ b.textContent=`🔔 Pedido novo #${pendente}. Toque para ver.`;if(som)apitar()}
 async function vigiar(){
  if(!me?.is_admin){ultimo=null;pendente=0;return avisar()}
  const {data,error}=await db.from('orders').select('id').order('id',{ascending:false}).limit(1);
@@ -164,7 +166,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)vigiar()})
 
 async function admin(aba='pedidos'){nav();
  let h=['pedidos','produtos','clientes','loja'].map(a=>`<button class="${a==aba?'':'s'}" onclick="admin('${a}')">${a}</button>`).join(' ');
- if(aba=='pedidos'){h+='<p id="lista-pedidos">A lista atualiza sozinha. Deixe esta tela aberta. <button class="s" onclick="apitar()">Testar som</button></p>';const os=ok(await db.from('orders').select('*,profiles(nome,telefone)').order('id',{ascending:false}).limit(100));
+ if(aba=='pedidos'){h+='<p id="lista-pedidos">A lista atualiza sozinha. Deixe esta tela aberta. <button class="s" onclick="apitar()">Testar som</button> <button class="s" onclick="alternarSom(this)">'+(som?'🔔 Alarme ligado':'🔕 Alarme desligado')+'</button></p>';const os=ok(await db.from('orders').select('*,profiles(nome,telefone)').order('id',{ascending:false}).limit(100));
   h+=os.map(o=>`<div class="card">${linha(o)}<br>${esc(o.profiles.nome)} ${esc(o.profiles.telefone)}<br>${esc(o.endereco)}<br>${esc(o.pagamento)} ${esc(o.obs)}<br>${['concluido','cancelado'].includes(o.status)?'':['preparando','entrega','concluido','cancelado'].map(s=>`<button class="s" onclick="status(${o.id},'${s}')">${s}</button>`).join(' ')}<br>${avisarCliente(o)}</div><br>`).join('')}
  if(aba=='clientes'){const cs=ok(await db.from('profiles').select().order('nome'));h+=cs.map(c=>`<p>${esc(c.nome)} - ${esc(c.telefone)} - ${c.pontos} pontos</p>`).join('')}
  if(aba=='produtos')h+=`<p><button onclick="editar()">Novo produto</button> <button class="s" onclick="categoria()">Nova categoria</button></p>`+prods.map(p=>`<p>${esc(p.nome)} - ${R(p.preco)} ${p.ativo?'':'(oculto)'} <button class="s" onclick="editar(${p.id})">Editar</button></p>`).join('');
